@@ -32,8 +32,9 @@ yarn-error.log*
 .playwright-mcp/
 
 # local env files
-.env*.local
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel
