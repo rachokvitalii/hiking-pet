@@ -19,7 +19,7 @@ pnpm db:studio        # Open Drizzle Studio GUI
 
 ## Environment
 
-Required `.env` variables (validated at startup via `src/env.ts` / `src/env.js`):
+Required `.env` variables (validated at startup via `src/env.ts`):
 
 - `DATABASE_URL` — PostgreSQL connection URL (used by the app and dev DB commands)
 - `PROD_DATABASE_URL` — optional locally; required for `pnpm db:migrate:prod`
