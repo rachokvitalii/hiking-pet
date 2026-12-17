@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     const blob = await put(pathname, file, {
       access: "public",
       addRandomSuffix: true,
-      token: env.IMAGE_READ_WRITE_TOKEN as string,
+      token: env.IMAGE_READ_WRITE_TOKEN,
     });
 
     return NextResponse.json({ url: blob.url });
