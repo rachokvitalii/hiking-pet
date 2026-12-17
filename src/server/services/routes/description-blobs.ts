@@ -12,8 +12,8 @@ export async function deleteDescriptionImageBlobs(urls: string[]) {
   try {
     await del(
       urls,
-      env.IMAGE_READ_WRITE_TOKEN as string
-        ? { token: env.IMAGE_READ_WRITE_TOKEN as string }
+      env.IMAGE_READ_WRITE_TOKEN!
+        ? { token: env.IMAGE_READ_WRITE_TOKEN }
         : undefined,
     );
   } catch (error) {
