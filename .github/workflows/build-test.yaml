@@ -1,0 +1,77 @@
+name: Build test
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.24.0'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Next.js
+        env:
+          SKIP_ENV_VALIDATION: '1'
+          DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:1/ci'
+          AUTH_SECRET: 'ci-placeholder-not-a-production-secret'
+        run: pnpm build
+
+      - name: Verify standalone output
+        run: |
+          test -f .next/standalone/server.js
+          test -s .next/standalone/.next/BUILD_ID
+          du -sh .next/standalone
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -d public ]; then
+            cp -a public .next/standalone/
+          fi
+
+          cp -a .next/static .next/standalone/.next/
+
+          if [[ -n "$(find .next/standalone -name '.env*' -print -quit)" ]]; then
+            echo "ERROR: Environment files found in artifact"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/hiking-pet-artifact"
+
+          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/hiking-pet.tar.gz" \
+            -C .next/standalone .
+
+          cd "$RUNNER_TEMP/hiking-pet-artifact"
+
+          sha256sum hiking-pet.tar.gz > hiking-pet.tar.gz.sha256
+
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: hiking-pet-standalone
+          path: ${{ runner.temp }}/hiking-pet-artifact/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
