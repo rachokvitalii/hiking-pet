@@ -66,6 +66,32 @@ jobs:
           sha256sum hiking-pet.tar.gz > hiking-pet.tar.gz.sha256
 
           ls -lh
+      
+      - name: Package migration artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cp -a drizzle deploy/migrations/
+
+          cd deploy/migrations
+
+          pnpm install --prod --frozen-lockfile --ignore-workspace
+
+          pnpm exec drizzle-kit --version
+
+          if [[ -n "$(find . -name '.env*' -print -quit)" ]]; then
+            echo "ERROR: Environment files found in migration artifact"
+            exit 1
+          fi
+
+          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/migrations.tar.gz" .
+
+          cd "$RUNNER_TEMP/hiking-pet-artifact"
+
+          sha256sum migrations.tar.gz > migrations.tar.gz.sha256
+
+          ls -lh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
