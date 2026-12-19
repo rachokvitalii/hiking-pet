@@ -4,9 +4,11 @@
  */
 import "./src/env";
 import createNextIntlPlugin from "next-intl/plugin";
+import type { NextConfig } from "next";  
 
 /** @type {import("next").NextConfig} */
-const config = {
+const config: NextConfig = {
+  output: "standalone",
   cacheComponents: true,
   turbopack: {
     root: process.cwd(),

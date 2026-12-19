@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,30 +22,127 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '24.24.0'
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-  deploy:
+
+  build:
     needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.24.0'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Next.js
+        env:
+          SKIP_ENV_VALIDATION: '1'
+          DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:1/ci'
+          AUTH_SECRET: 'ci-placeholder-not-a-production-secret'
+        run: pnpm build
+
+      - name: Verify standalone output
+        run: |
+          test -f .next/standalone/server.js
+          test -s .next/standalone/.next/BUILD_ID
+
+      - name: Package application artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -d public ]; then
+            cp -a public .next/standalone/
+          fi
+
+          cp -a .next/static .next/standalone/.next/
+
+          if [[ -n "$(find .next/standalone -name '.env*' -print -quit)" ]]; then
+            echo "ERROR: Environment files found"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/hiking-pet-artifact"
+
+          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/hiking-pet.tar.gz" \
+            -C .next/standalone .
+
+          cd "$RUNNER_TEMP/hiking-pet-artifact"
+          sha256sum hiking-pet.tar.gz > hiking-pet.tar.gz.sha256
+
+      - name: Package migration artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cp -a drizzle deploy/migrations/
+          cd deploy/migrations
+
+          pnpm install --prod --frozen-lockfile --ignore-workspace
+          pnpm exec drizzle-kit --version
+
+          if [[ -n "$(find . -name '.env*' -print -quit)" ]]; then
+            echo "ERROR: Environment files found"
+            exit 1
+          fi
+
+          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/migrations.tar.gz" .
+
+          cd "$RUNNER_TEMP/hiking-pet-artifact"
+          sha256sum migrations.tar.gz > migrations.tar.gz.sha256
+
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: hiking-pet-standalone
+          path: ${{ runner.temp }}/hiking-pet-artifact/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    needs: [check, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production
-    timeout-minutes: 45
+    timeout-minutes: 50
 
     concurrency:
       group: hiking-pet-production
       cancel-in-progress: false
 
     steps:
-      - name: Deploy to EC2
+      - name: Download built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: hiking-pet-standalone
+          path: ${{ runner.temp }}/hiking-pet-artifact
+
+      - name: Upload to S3 and deploy to EC2
         shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: eu-north-1
           AWS_PAGER: ''
+          S3_BUCKET: hiking-pet-artifacts-rachokvitalii
           INSTANCE_ID: i-0ade443b24ecc8876
           GH_TOKEN: ${{ github.token }}
 
@@ -58,8 +156,35 @@ jobs:
             exit 0
           fi
 
+          cd "$RUNNER_TEMP/hiking-pet-artifact"
+
+          sha256sum -c hiking-pet.tar.gz.sha256
+          sha256sum -c migrations.tar.gz.sha256
+
+          S3_PREFIX="s3://$S3_BUCKET/releases/$GITHUB_SHA"
+
+          echo "Uploading artifacts to S3..."
+
+          for filename in \
+            hiking-pet.tar.gz \
+            hiking-pet.tar.gz.sha256 \
+            migrations.tar.gz \
+            migrations.tar.gz.sha256
+          do
+            aws s3 cp "$filename" "$S3_PREFIX/$filename"
+          done
+
+          echo "Artifacts uploaded successfully"
+
+          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+
+          if [[ "$GITHUB_SHA" != "$latest_sha" ]]; then
+            echo "Skipping outdated commit: $GITHUB_SHA"
+            exit 0
+          fi
+
           command_id=$(aws ssm send-command \
-            --document-name HikingPetDeploy \
+            --document-name HikingPetArtifactDeploy \
             --instance-ids "$INSTANCE_ID" \
             --parameters "CommitSha=$GITHUB_SHA" \
             --timeout-seconds 600 \
