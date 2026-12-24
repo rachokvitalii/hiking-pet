@@ -1,0 +1,9 @@
+[
+    {
+        "Name": "hiking-pet-ec2-ssm-role",
+        "Arn": "arn:aws:iam::475369997244:instance-profile/hiking-pet-ec2-ssm-role",
+        "Roles": [
+            "hiking-pet-ec2-ssm-role"
+        ]
+    }
+]

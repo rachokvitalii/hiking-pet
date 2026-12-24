@@ -1,0 +1,10 @@
+[
+    {
+        "PublicIp": "13.49.31.71",
+        "AllocationId": "eipalloc-00e19887162cff2f3",
+        "AssociationId": "eipassoc-044c93bbaf5c1a52a",
+        "Domain": "vpc",
+        "NetworkBorderGroup": "eu-north-1",
+        "InstanceId": "i-0ade443b24ecc8876"
+    }
+]

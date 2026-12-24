@@ -1,0 +1,47 @@
+[
+    {
+        "InstanceId": "i-0ade443b24ecc8876",
+        "InstanceType": "t3.small",
+        "Architecture": "x86_64",
+        "ImageId": "ami-018084e3ec3fb333f",
+        "Placement": {
+            "AvailabilityZoneId": "eun1-az3",
+            "GroupName": "",
+            "Tenancy": "default",
+            "AvailabilityZone": "eu-north-1c"
+        },
+        "VpcId": "vpc-06ede8dfbb6718446",
+        "SubnetId": "subnet-0798b4d718db77004",
+        "SecurityGroups": [
+            {
+                "GroupId": "sg-0d2f114a81559b451",
+                "GroupName": "launch-wizard-2"
+            }
+        ],
+        "IamInstanceProfile": {
+            "Arn": "arn:aws:iam::475369997244:instance-profile/hiking-pet-ec2-ssm-role",
+            "Id": "AIPAW5LSCQO6C4RJPKDEW"
+        },
+        "MetadataOptions": {
+            "State": "applied",
+            "HttpTokens": "required",
+            "HttpPutResponseHopLimit": 2,
+            "HttpEndpoint": "enabled",
+            "HttpProtocolIpv6": "disabled",
+            "InstanceMetadataTags": "disabled"
+        },
+        "BlockDeviceMappings": [
+            {
+                "DeviceName": "/dev/sda1",
+                "Ebs": {
+                    "AttachTime": "2026-12-10T18:23:34+00:00",
+                    "DeleteOnTermination": true,
+                    "Status": "attached",
+                    "VolumeId": "vol-0a9f9507ec964dd85",
+                    "EbsCardIndex": 0,
+                    "TrimState": "disabled"
+                }
+            }
+        ]
+    }
+]

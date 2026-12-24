@@ -1,0 +1,17 @@
+[Unit]
+Description=Hiking Pet Next.js
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/var/www/hiking-pet/current
+Environment=NODE_ENV=production
+ExecStart=/var/www/hiking-pet/start.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

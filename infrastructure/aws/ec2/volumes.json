@@ -1,0 +1,11 @@
+[
+    {
+        "VolumeType": "gp3",
+        "Size": 20,
+        "Encrypted": false,
+        "Iops": 3000,
+        "Throughput": 125,
+        "Device": "/dev/sda1",
+        "DeleteOnTermination": true
+    }
+]
