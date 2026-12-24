@@ -1,0 +1,19 @@
+schemaVersion: '2.2'
+description: Deploy hiking-pet to EC2
+
+parameters:
+  CommitSha:
+    type: String
+    description: Git commit SHA to deploy
+    allowedPattern: '^[0-9a-f]{40}$'
+    interpolationType: ENV_VAR
+
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    inputs:
+      timeoutSeconds: '1800'
+      runCommand:
+        - set -eu
+        - cd /var/www/hiking-pet
+        - exec sudo -n -u ubuntu -H -- ./deploy.sh "$SSM_CommitSha"

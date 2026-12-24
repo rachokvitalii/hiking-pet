@@ -1,0 +1,13 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": "ssm:SendCommand",
+            "Resource": [
+                "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetArtifactDeploy",
+                "arn:aws:ec2:eu-north-1:475369997244:instance/i-0ade443b24ecc8876"
+            ]
+        }
+    ]
+}
