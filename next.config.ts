@@ -8,7 +8,6 @@ import type { NextConfig } from "next";
 
 /** @type {import("next").NextConfig} */
 const config: NextConfig = {
-  output: "standalone",
   cacheComponents: true,
   turbopack: {
     root: process.cwd(),

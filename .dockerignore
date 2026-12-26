@@ -1,0 +1,14 @@
+.git
+.github
+.next
+node_modules
+coverage
+out
+build
+.env
+.env.*
+!.env.example
+*.pem
+*.log
+.DS_Store
+deploy/migrations/node_modules

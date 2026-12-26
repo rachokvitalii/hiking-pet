@@ -1,5 +1,4 @@
-
-name: CI
+name: CI and Docker deployment
 
 on:
   pull_request:
@@ -17,211 +16,162 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
-          node-version: '24.24.0'
+          node-version: "24.24.0"
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
-  build:
+  build-images:
     needs: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
+      - uses: docker/setup-buildx-action@v3
+      - name: Build application image
+        uses: docker/build-push-action@v6
         with:
-          node-version: '24.24.0'
-          cache: pnpm
+          context: .
+          file: ./Dockerfile
+          target: app
+          platforms: linux/amd64
+          tags: hiking-pet-app:ci
+          load: true
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+      - name: Build migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: migrations
+          platforms: linux/amd64
+          tags: hiking-pet-migrations:ci
+          load: true
+          cache-from: type=gha,scope=migrations
+          cache-to: type=gha,mode=max,scope=migrations
+      - name: Smoke-test app image and inspect images
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          for image in hiking-pet-app:ci hiking-pet-migrations:ci; do
+            if docker run --rm --entrypoint sh "$image" -c 'find /app -name ".env*" -print -quit | grep -q .' ; then
+              echo "Environment file found in $image" >&2
+              exit 1
+            fi
+            image_env=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image")
+            for secret_name in AUTH_SECRET DATABASE_URL PROD_DATABASE_URL OPENAI_API_KEY IMAGE_READ_WRITE_TOKEN AWS_SECRET_ACCESS_KEY; do
+              if grep -q "^${secret_name}=" <<< "$image_env"; then
+                echo "Runtime secret variable $secret_name found in image metadata for $image" >&2
+                exit 1
+              fi
+            done
+          done
 
-      - name: Build Next.js
+          docker run --detach --rm \
+            --name hiking-pet-ci-smoke \
+            --publish 127.0.0.1:3100:3000 \
+            --env NODE_ENV=production \
+            --env AUTH_SECRET=ci-placeholder-not-a-production-secret \
+            --env IMAGE_READ_WRITE_TOKEN=ci-placeholder \
+            --env DATABASE_URL=postgresql://ci:ci@127.0.0.1:1/ci \
+            hiking-pet-app:ci
+
+          cleanup() { docker stop hiking-pet-ci-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3100/api/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Application image health check failed" >&2
+          docker logs hiking-pet-ci-smoke >&2 || true
+          exit 1
+
+  publish:
+    needs: [check, build-images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: hiking-pet-production
+      cancel-in-progress: false
+    outputs:
+      app_image: ${{ steps.publish.outputs.app_image }}
+      migration_image: ${{ steps.publish.outputs.migration_image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Configure AWS credentials with dedicated IAM User
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DOCKER_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DOCKER_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+      - name: Verify AWS identity and log in to ECR
         env:
-          SKIP_ENV_VALIDATION: '1'
-          DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:1/ci'
-          AUTH_SECRET: 'ci-placeholder-not-a-production-secret'
-        run: pnpm build
-
-      - name: Verify standalone output
-        run: |
-          test -f .next/standalone/server.js
-          test -s .next/standalone/.next/BUILD_ID
-
-      - name: Package application artifact
-        shell: bash
+          AWS_ACCOUNT_ID: "475369997244"
         run: |
           set -euo pipefail
-
-          if [ -d public ]; then
-            cp -a public .next/standalone/
-          fi
-
-          cp -a .next/static .next/standalone/.next/
-
-          if [[ -n "$(find .next/standalone -name '.env*' -print -quit)" ]]; then
-            echo "ERROR: Environment files found"
-            exit 1
-          fi
-
-          mkdir -p "$RUNNER_TEMP/hiking-pet-artifact"
-
-          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/hiking-pet.tar.gz" \
-            -C .next/standalone .
-
-          cd "$RUNNER_TEMP/hiking-pet-artifact"
-          sha256sum hiking-pet.tar.gz > hiking-pet.tar.gz.sha256
-
-      - name: Package migration artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cp -a drizzle deploy/migrations/
-          cd deploy/migrations
-
-          pnpm install --prod --frozen-lockfile --ignore-workspace
-          pnpm exec drizzle-kit --version
-
-          if [[ -n "$(find . -name '.env*' -print -quit)" ]]; then
-            echo "ERROR: Environment files found"
-            exit 1
-          fi
-
-          tar -czf "$RUNNER_TEMP/hiking-pet-artifact/migrations.tar.gz" .
-
-          cd "$RUNNER_TEMP/hiking-pet-artifact"
-          sha256sum migrations.tar.gz > migrations.tar.gz.sha256
-
-          ls -lh
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: hiking-pet-standalone
-          path: ${{ runner.temp }}/hiking-pet-artifact/
-          retention-days: 3
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
+          aws sts get-caller-identity
+          aws ecr get-login-password --region eu-north-1 |
+            docker login --username AWS --password-stdin "$AWS_ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com"
+      - name: Build, publish, and resolve immutable SHA digests
+        id: publish
+        env:
+          AWS_ACCOUNT_ID: "475369997244"
+          COMMIT_SHA: ${{ github.sha }}
+          STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash deploy/docker/publish-ecr-images.sh
 
   deploy:
-    needs: [check, build]
+    needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 50
-
+    permissions:
+      contents: read
     concurrency:
       group: hiking-pet-production
       cancel-in-progress: false
-
     steps:
-      - name: Download built artifacts
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: hiking-pet-standalone
-          path: ${{ runner.temp }}/hiking-pet-artifact
-
-      - name: Upload to S3 and deploy to EC2
-        shell: bash
+          persist-credentials: false
+      - name: Configure AWS credentials with dedicated IAM User
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DOCKER_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DOCKER_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+      - name: Ensure this is the current master revision
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: eu-north-1
-          AWS_PAGER: ''
-          S3_BUCKET: hiking-pet-artifacts-rachokvitalii
-          INSTANCE_ID: i-0ade443b24ecc8876
           GH_TOKEN: ${{ github.token }}
-
         run: |
           set -euo pipefail
-
           latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
-
-          if [[ "$GITHUB_SHA" != "$latest_sha" ]]; then
+          test "$GITHUB_SHA" = "$latest_sha" || {
             echo "Skipping outdated commit: $GITHUB_SHA"
-            exit 0
-          fi
-
-          cd "$RUNNER_TEMP/hiking-pet-artifact"
-
-          sha256sum -c hiking-pet.tar.gz.sha256
-          sha256sum -c migrations.tar.gz.sha256
-
-          S3_PREFIX="s3://$S3_BUCKET/releases/$GITHUB_SHA"
-
-          echo "Uploading artifacts to S3..."
-
-          for filename in \
-            hiking-pet.tar.gz \
-            hiking-pet.tar.gz.sha256 \
-            migrations.tar.gz \
-            migrations.tar.gz.sha256
-          do
-            aws s3 cp "$filename" "$S3_PREFIX/$filename"
-          done
-
-          echo "Artifacts uploaded successfully"
-
-          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
-
-          if [[ "$GITHUB_SHA" != "$latest_sha" ]]; then
-            echo "Skipping outdated commit: $GITHUB_SHA"
-            exit 0
-          fi
-
-          command_id=$(aws ssm send-command \
-            --document-name HikingPetArtifactDeploy \
-            --instance-ids "$INSTANCE_ID" \
-            --parameters "CommitSha=$GITHUB_SHA" \
-            --timeout-seconds 600 \
-            --query 'Command.CommandId' \
-            --output text)
-
-          echo "SSM Command ID: $command_id"
-
-          deadline=$((SECONDS + 2400))
-
-          while (( SECONDS < deadline )); do
-            if status=$(aws ssm get-command-invocation \
-              --command-id "$command_id" \
-              --instance-id "$INSTANCE_ID" \
-              --query 'Status' \
-              --output text 2>&1); then
-
-              echo "SSM status: $status"
-
-              case "$status" in
-                Success)
-                  exit 0
-                  ;;
-                Pending|InProgress|Delayed|Cancelling)
-                  ;;
-                *)
-                  echo "Deployment failed: $status"
-                  exit 1
-                  ;;
-              esac
-            elif [[ "$status" != *InvocationDoesNotExist* ]]; then
-              echo "$status" >&2
-              exit 1
-            fi
-
-            sleep 10
-          done
-
-          echo "Timed out waiting for deployment"
-          exit 1
+            exit 1
+          }
+      - name: Send Docker deployment through SSM
+        env:
+          AWS_DEFAULT_REGION: eu-north-1
+          INSTANCE_ID: i-0ade443b24ecc8876
+          APP_IMAGE: ${{ needs.publish.outputs.app_image }}
+          MIGRATION_IMAGE: ${{ needs.publish.outputs.migration_image }}
+        run: bash deploy/docker/send-ssm-deploy.sh

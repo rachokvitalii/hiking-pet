@@ -1,0 +1,49 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EcrPushAndDigestVerification",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:DescribeImages",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart"
+      ],
+      "Resource": [
+        "arn:aws:ecr:eu-north-1:475369997244:repository/hiking-pet",
+        "arn:aws:ecr:eu-north-1:475369997244:repository/hiking-pet-migrations"
+      ]
+    },
+    {
+      "Sid": "EcrLogin",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "SendDockerSsmCommands",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerPreflight",
+        "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerDeploy",
+        "arn:aws:ec2:eu-north-1:475369997244:instance/i-0ade443b24ecc8876"
+      ]
+    },
+    {
+      "Sid": "ReadDockerSsmCommandResults",
+      "Effect": "Allow",
+      "Action": "ssm:GetCommandInvocation",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-north-1"
+        }
+      }
+    }
+  ]
+}

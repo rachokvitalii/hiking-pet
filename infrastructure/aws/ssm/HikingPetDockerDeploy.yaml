@@ -1,0 +1,37 @@
+schemaVersion: "2.2"
+description: Run a production Docker deployment by immutable ECR digest on the existing EC2 host
+
+parameters:
+  CommitSha:
+    type: String
+    description: Git commit SHA to deploy
+    allowedPattern: "^[0-9a-f]{40}$"
+    interpolationType: ENV_VAR
+  AppImage:
+    type: String
+    description: Immutable application image digest reference
+    allowedPattern: '^475369997244\.dkr\.ecr\.eu-north-1\.amazonaws\.com/hiking-pet@sha256:[0-9a-f]{64}$'
+    interpolationType: ENV_VAR
+  MigrationImage:
+    type: String
+    description: Immutable migration image digest reference
+    allowedPattern: '^475369997244\.dkr\.ecr\.eu-north-1\.amazonaws\.com/hiking-pet-migrations@sha256:[0-9a-f]{64}$'
+    interpolationType: ENV_VAR
+
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    inputs:
+      timeoutSeconds: "1800"
+      runCommand:
+        - set -eu
+        - REPO=/var/www/hiking-pet/repo
+        - sudo -n -u ubuntu -H -- git -C "$REPO" fetch origin master
+        - git -C "$REPO" cat-file -e "${SSM_CommitSha}^{commit}"
+        - git -C "$REPO" merge-base --is-ancestor "$SSM_CommitSha" origin/master
+        - SCRIPT_FILE=$(mktemp /var/www/hiking-pet/docker-deploy.XXXXXX)
+        - trap 'rm -f "$SCRIPT_FILE"' EXIT
+        - git -C "$REPO" show "$SSM_CommitSha:deploy/docker/deploy.sh" > "$SCRIPT_FILE"
+        - chown ubuntu:ubuntu "$SCRIPT_FILE"
+        - chmod 0500 "$SCRIPT_FILE"
+        - sudo -n -u ubuntu -H -- /bin/bash "$SCRIPT_FILE" "$SSM_CommitSha" "$SSM_AppImage" "$SSM_MigrationImage"
