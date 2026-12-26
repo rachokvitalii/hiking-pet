@@ -27,11 +27,11 @@ mainSteps:
         - set -eu
         - REPO=/var/www/hiking-pet/repo
         - sudo -n -u ubuntu -H -- git -C "$REPO" fetch origin master
-        - git -C "$REPO" cat-file -e "${SSM_CommitSha}^{commit}"
-        - git -C "$REPO" merge-base --is-ancestor "$SSM_CommitSha" origin/master
+        - sudo -n -u ubuntu -H -- git -C "$REPO" cat-file -e "${SSM_CommitSha}^{commit}"
+        - sudo -n -u ubuntu -H -- git -C "$REPO" merge-base --is-ancestor "$SSM_CommitSha" origin/master
         - SCRIPT_FILE=$(mktemp /var/www/hiking-pet/docker-deploy.XXXXXX)
         - trap 'rm -f "$SCRIPT_FILE"' EXIT
-        - git -C "$REPO" show "$SSM_CommitSha:deploy/docker/deploy.sh" > "$SCRIPT_FILE"
+        - sudo -n -u ubuntu -H -- git -C "$REPO" show "$SSM_CommitSha:deploy/docker/deploy.sh" > "$SCRIPT_FILE"
         - chown ubuntu:ubuntu "$SCRIPT_FILE"
         - chmod 0500 "$SCRIPT_FILE"
         - sudo -n -u ubuntu -H -- /bin/bash "$SCRIPT_FILE" "$SSM_CommitSha" "$SSM_AppImage" "$SSM_MigrationImage"
