@@ -1,0 +1,24 @@
+[
+  {
+    "repositoryName": "hiking-pet",
+    "region": "eu-north-1",
+    "imageTagMutability": "IMMUTABLE",
+    "imageScanningConfiguration": {
+      "scanOnPush": true
+    },
+    "encryptionConfiguration": {
+      "encryptionType": "AES256"
+    }
+  },
+  {
+    "repositoryName": "hiking-pet-migrations",
+    "region": "eu-north-1",
+    "imageTagMutability": "IMMUTABLE",
+    "imageScanningConfiguration": {
+      "scanOnPush": true
+    },
+    "encryptionConfiguration": {
+      "encryptionType": "AES256"
+    }
+  }
+]

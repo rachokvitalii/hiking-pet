@@ -1,0 +1,8 @@
+{
+  "UserName": "hiking-pet-github-docker-deploy",
+  "Path": "/",
+  "Groups": [],
+  "InlinePolicies": ["HikingPetDockerDeployment"],
+  "CredentialSource": "GitHub Actions production environment secrets",
+  "AccessKeyValuesStoredInRepository": false
+}
