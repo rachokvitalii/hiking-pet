@@ -6,7 +6,6 @@ BASE_DIR="/var/www/hiking-pet"
 STATE_DIR="$BASE_DIR/docker-state"
 ENV_FILE="$BASE_DIR/shared/.env.production"
 LOCK_FILE="$BASE_DIR/deploy.lock"
-SERVICE_NAME="hiking-pet"
 HEALTH_URL="http://127.0.0.1:3000/api/health"
 SHA="${1:?Usage: deploy.sh <sha> <app-image> <migration-image>}"
 APP_IMAGE="${2:?App image is required}"
@@ -116,10 +115,6 @@ if [[ -f "$ACTIVE_FILE" ]]; then
     echo "Requested release is recorded active but unhealthy; refusing to rerun migrations" >&2
     exit 1
   fi
-  if systemctl is-active --quiet "$SERVICE_NAME"; then
-    echo "Legacy systemd service is unexpectedly active after Docker cutover" >&2
-    exit 1
-  fi
 fi
 
 env_file_meta=$(stat -c '%U:%G:%a' "$ENV_FILE")
@@ -142,11 +137,6 @@ docker run --rm \
   --entrypoint node \
   "$APP_IMAGE" \
   -e 'const required=["AUTH_SECRET","IMAGE_READ_WRITE_TOKEN","DATABASE_URL","PROD_DATABASE_URL"]; for (const key of required) if (!process.env[key]) { console.error(`Missing ${key}`); process.exit(1); } if (process.env.DATABASE_URL !== process.env.PROD_DATABASE_URL) { console.error("Production DB URL values do not match"); process.exit(1); } console.log("Production env file parsed and required values reached the non-root process");'
-
-if [[ -z "$active_sha" ]] && systemctl is-active --quiet "$SERVICE_NAME"; then
-  echo "Stopping and disabling legacy systemd immediately before first production migration"
-  sudo -n systemctl disable --now "$SERVICE_NAME"
-fi
 
 migration_name="hiking-pet-migrate-${SHA:0:12}"
 if docker ps -a --format '{{.Names}}' | grep -Fxq "$migration_name"; then
@@ -222,6 +212,6 @@ if [[ -n "$active_container" ]]; then
     exit 2
   fi
 else
-  echo "First Docker deployment failed; one-time manual systemd rollback is available" >&2
+  echo "No previous healthy Docker release is recorded for automatic rollback" >&2
 fi
 exit 1

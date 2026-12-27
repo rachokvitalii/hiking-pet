@@ -71,11 +71,8 @@ if (( available_ram < ram_reserve )); then
   exit 1
 fi
 
-systemd_was_active=false
-if systemctl is-active --quiet hiking-pet; then
-  systemd_was_active=true
-elif ! docker ps --format '{{.Names}}' | grep -q '^hiking-pet-'; then
-  echo "Neither legacy systemd nor a Docker app container is serving production" >&2
+if ! docker ps --format '{{.Names}}' | grep -q '^hiking-pet-'; then
+  echo "No Docker app container is serving production" >&2
   exit 1
 fi
 
@@ -115,10 +112,6 @@ done
 
 if [[ "$healthy" != "true" ]]; then
   echo "Candidate app failed the port-3100 smoke test" >&2
-  exit 1
-fi
-if [[ "$systemd_was_active" == "true" ]] && ! systemctl is-active --quiet hiking-pet; then
-  echo "Legacy systemd service stopped during non-disruptive preflight" >&2
   exit 1
 fi
 if (( $(free_ram_bytes) < ram_reserve )); then
