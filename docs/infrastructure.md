@@ -1,34 +1,36 @@
-# Інфраструктура hiking-pet
+# Hiking Pet Infrastructure
 
 ## Production topology
 
 ```text
-GitHub PR / push у master
-  └─ Actions: checks → linux/amd64 app+migration images
-       └─ push у master: private ECR eu-north-1, full SHA tag → digest
-            └─ SSM preflight → existing EC2 Docker deploy
+GitHub pull request / push to master
+  └─ Actions: checks and linux/amd64 app + migration image builds
+       └─ push to master: publish to private ECR in eu-north-1, resolve full-SHA digests
+            └─ SSM preflight → SSM Docker deployment on the existing EC2 host
                  ├─ temporary migration container
-                 └─ app container on 127.0.0.1:3000
+                 └─ application container on 127.0.0.1:3000
                       ↑
-Internet → Elastic IP / DNS → EC2 port 80/443 → host nginx/TLS
+Internet → DNS / Elastic IP → EC2 ports 80/443 → host Nginx and TLS
 ```
 
-Pipeline описаний у `.github/workflows/ci.yaml`; app та migration image описані у кореневому `Dockerfile`. Next.js standalone mode і S3 artifact deployment прибрані. Nginx і HTTPS залишаються на host.
+The workflow is `.github/workflows/ci.yaml`. The root `Dockerfile` builds separate `app` and `migrations` targets. Deployment scripts are under `deploy/docker/`; the source Nginx virtual host configuration is `deploy/nginx/hiking-pet.conf`. Nginx and HTTPS terminate on the EC2 host and proxy requests to the application on `127.0.0.1:3000`.
 
-## EC2 та поточний стан
+The current deployment stops the active application container before starting its replacement on port `3000`, so the site can be briefly unavailable during a release. The deployment flow does not yet switch Nginx between blue-green application ports.
 
-Інстанс `i-0ade443b24ecc8876` у `eu-north-1` працює. Під час фінального preflight було близько 9.2 GB вільного диска та 1.25 GB доступної RAM; test app використав близько 105 MB. Production container слухає тільки `127.0.0.1:3000`; host Nginx обслуговує HTTP/HTTPS.
+## EC2 and runtime state
 
-Перевірено production HTTPS для `codecamp.stream` і `/api/health`. Після перевірки Docker-to-Docker rollback active release — `f69ccf2`, previous release — `ec11310`. Старий systemd service вимкнений і не використовується.
+Production runs on EC2 instance `i-0ade443b24ecc8876` in `eu-north-1`. The application container is bound to localhost; it is not exposed directly to the internet. Nginx serves HTTP/HTTPS and forwards application requests to the local container.
 
-## ECR і IAM/SSM
+The production environment file is `/var/www/hiking-pet/shared/.env.production`. Active and previous Docker release metadata are kept in `/var/www/hiking-pet/docker-state/active.json` and `previous.json`. A host lock prevents overlapping deployment scripts. The former systemd application service is disabled and is not part of the runtime or rollback path.
 
-Приватні ECR repositories `hiking-pet` та `hiking-pet-migrations` розташовані у `eu-north-1`, використовують immutable tags і scan-on-push. Lifecycle expiration policy для ECR не налаштована.
+## ECR, IAM, and SSM
 
-GitHub Actions використовує окремого IAM User з ECR push та SSM permissions, без OIDC. EC2 role має ECR pull permissions. `HikingPetDockerPreflight` і `HikingPetDockerDeploy` завантажують scripts із commit у `origin/master`.
+Private ECR repositories `hiking-pet` and `hiking-pet-migrations` are in `eu-north-1`, use immutable tags, and scan images on push. No lifecycle expiration policy is configured.
 
-JSON/YAML у `infrastructure/aws/` є конфігураційними snapshots, а не механізмом provisioning. Terraform та Ansible не використовуються.
+GitHub Actions uses a dedicated IAM user with ECR push and SSM permissions, without OIDC. The account ID comes from the repository or organization Actions variable `AWS_ACCOUNT_ID`; the access key and secret key are GitHub Actions secrets. The EC2 instance role can pull images and inspect ECR image metadata.
+
+The `HikingPetDockerPreflight` and `HikingPetDockerDeploy` SSM documents retrieve scripts from the requested commit in `origin/master`. Files under `infrastructure/aws/` are configuration snapshots; they are not provisioned by Terraform or Ansible.
 
 ## Legacy AWS resources
 
-Після успішних Docker deployment та automatic rollback перевірки legacy S3 `releases/` objects, `HikingPetArtifactDeploy` / `HikingPetDeploy` SSM Documents, legacy-only inline IAM policies, host systemd unit і release files видалені. S3 bucket і старий IAM User/key залишені; у старого user більше немає inline policies. Active/previous ECR images, Docker ledgers, env file, repo clone та Nginx/TLS залишені.
+Following Docker deployment and rollback verification, legacy S3 `releases/` objects, old SSM documents, legacy-only inline IAM policies, and host systemd/release files were removed. The S3 bucket and the former IAM user/key remain; the former user has no inline policies. Active and previous ECR images, Docker release ledgers, the production environment file, the repository clone, and Nginx/TLS remain in place.
