@@ -123,7 +123,7 @@ jobs:
           aws-region: eu-north-1
       - name: Verify AWS identity and log in to ECR
         env:
-          AWS_ACCOUNT_ID: "475369997244"
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           aws sts get-caller-identity
@@ -132,7 +132,7 @@ jobs:
       - name: Build, publish, and resolve immutable SHA digests
         id: publish
         env:
-          AWS_ACCOUNT_ID: "475369997244"
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
           COMMIT_SHA: ${{ github.sha }}
           STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
         run: bash deploy/docker/publish-ecr-images.sh
