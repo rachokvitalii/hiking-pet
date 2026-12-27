@@ -1,21 +1,23 @@
-# Відновлення hiking-pet
+# Hiking Pet Recovery Guide
 
 ## Docker deployment
 
-Перед зміною release GitHub Actions запускає `HikingPetDockerPreflight`: перевіряє capacity, тягне обидва immutable digest images та запускає app на `127.0.0.1:3100` із placeholder env. Preflight не виконує DB migrations і не зупиняє production app.
+Before changing the active release, GitHub Actions runs `HikingPetDockerPreflight`. It checks host disk and RAM capacity, pulls both immutable image digests, and runs the candidate application on `127.0.0.1:3100` with placeholder environment values. Preflight does not run database migrations or stop the production application.
 
-Після успішного preflight SSM deploy перевіряє `/var/www/hiking-pet/shared/.env.production` і її permissions. Окремий тимчасовий migration container виконує migrations. Потім кандидат app запускається на `127.0.0.1:3000` та проходить health check через `/api/health`. Nginx і TLS на host не змінюються.
+After preflight succeeds, the SSM deploy command checks `/var/www/hiking-pet/shared/.env.production` and its permissions. A temporary migration container applies database migrations. The candidate app then starts on `127.0.0.1:3000` and is checked through `/api/health`. Nginx and TLS on the host are not changed by deployment.
+
+The current container replacement causes a brief service interruption because the active container must release port `3000` before the candidate can bind it. This deployment is not blue-green and does not switch Nginx between two application ports.
 
 ## Automatic rollback
 
-Ledger поточного та попереднього release розташований у `/var/www/hiking-pet/docker-state/active.json` і `previous.json`. Якщо candidate не healthy, script зупиняє candidate і запускає попередній healthy Docker container. Перевірити `docker ps`, `docker logs <container>` і `curl --fail http://127.0.0.1:3000/api/health`.
+The active and previous release ledgers are `/var/www/hiking-pet/docker-state/active.json` and `/var/www/hiking-pet/docker-state/previous.json`. If the candidate fails its health check, the deployment removes the candidate and restarts the previous healthy Docker container. Inspect `docker ps`, `docker logs <container>`, and `curl --fail http://127.0.0.1:3000/api/health` when investigating a failure.
 
-Якщо автоматичний rollback теж не пройшов, не видаляти images, containers або ledgers. Прочитати `active.json` / `previous.json`, перевірити Docker logs і SSM stderr, потім вручну запустити container, на який вказує `previous.json`, та повторити health check. Systemd більше не є runtime rollback шляхом.
+If automatic rollback also fails, do not delete images, containers, or ledgers. Read `active.json` and `previous.json`, inspect Docker logs and SSM stderr, then manually start the container referenced by `previous.json` and repeat the health check. Systemd is no longer a runtime rollback path.
 
-Успішна migration перед невдалим app activation може лишити нову схему БД; schema rollback не виконується. Для production використовувати backward-compatible expand/contract migrations.
+A successful migration can leave the database on the new schema even if application activation fails. Database schema rollback is not performed. Use backward-compatible expand/contract migrations for production changes.
 
-## Retention і legacy cleanup
+## Retention and legacy cleanup
 
-Зберігати active/previous app і migration digests у ECR та відповідні images на host. ECR lifecycle expiration policy не налаштована; не вмикати автоматичне видалення, доки active/previous digests не захищені.
+Keep the active and previous app and migration digests in ECR, along with the corresponding images on the host. ECR lifecycle expiration is not configured; do not enable automatic deletion until active and previous digests are protected.
 
-Docker-to-Docker automatic rollback перевірено. S3 release objects, legacy SSM Documents, legacy-only inline IAM policies і host systemd/release files видалені після перевірки. Сам S3 bucket збережений; Nginx/TLS конфігурація зберігається.
+Docker-to-Docker automatic rollback has been verified. Legacy S3 release objects, legacy SSM documents, legacy-only inline IAM policies, and host systemd/release files were removed. The S3 bucket remains, and Nginx/TLS configuration is retained.
