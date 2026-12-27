@@ -31,4 +31,4 @@ JSON/YAML у `infrastructure/aws/` є конфігураційними snapshots
 
 ## Legacy AWS resources
 
-Після успішних Docker deployment та automatic rollback перевірки старий S3 artifact workflow більше не використовується. У AWS поки залишаються S3 release objects, `HikingPetArtifactDeploy` / `HikingPetDeploy` SSM Documents та legacy-only inline IAM policies. Їх видалення очікує підтвердження. S3 bucket не видаляти без перевірки інших consumers; Nginx/TLS та ECR releases не є частиною legacy cleanup.
+Після успішних Docker deployment та automatic rollback перевірки legacy S3 `releases/` objects, `HikingPetArtifactDeploy` / `HikingPetDeploy` SSM Documents, legacy-only inline IAM policies, host systemd unit і release files видалені. S3 bucket і старий IAM User/key залишені; у старого user більше немає inline policies. Active/previous ECR images, Docker ledgers, env file, repo clone та Nginx/TLS залишені.

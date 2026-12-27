@@ -18,4 +18,4 @@ Ledger поточного та попереднього release розташов
 
 Зберігати active/previous app і migration digests у ECR та відповідні images на host. ECR lifecycle expiration policy не налаштована; не вмикати автоматичне видалення, доки active/previous digests не захищені.
 
-Docker-to-Docker automatic rollback перевірено. Старі AWS S3 release objects, SSM Documents і legacy-only inline IAM policies лишаються до окремого підтвердження cleanup. Не видаляти сам S3 bucket без перевірки інших consumers. Nginx/TLS конфігурація зберігається.
+Docker-to-Docker automatic rollback перевірено. S3 release objects, legacy SSM Documents, legacy-only inline IAM policies і host systemd/release files видалені після перевірки. Сам S3 bucket збережений; Nginx/TLS конфігурація зберігається.

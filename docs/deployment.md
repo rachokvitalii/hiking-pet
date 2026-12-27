@@ -22,4 +22,4 @@ Active і previous Docker releases записуються у `/var/www/hiking-pe
 
 ECR repositories не мають lifecycle expiration policy. Не вмикати automatic image deletion, доки active і previous app/migration digests не захищені від expiry. Не видаляти images, на які посилаються release ledgers.
 
-Docker cutover і rollback перевірено. AWS cleanup legacy S3 objects, старих SSM Documents та inline IAM policies ще очікує окремого підтвердження. Сам S3 bucket не видаляти без перевірки інших consumers. Nginx і HTTPS залишаються.
+Docker cutover і rollback перевірено. Legacy objects під S3 `releases/`, старі SSM Documents, legacy inline IAM policies, systemd unit і host release files видалені. Сам S3 bucket збережений, Nginx і HTTPS залишаються.
