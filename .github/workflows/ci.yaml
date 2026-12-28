@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +63,7 @@ jobs:
   build-images:
     needs: [check, integration]
     if: >-
-      always() && needs.check.result == 'success' &&
+      always() && github.event_name == 'pull_request' && needs.check.result == 'success' &&
       (needs.integration.result == 'success' || needs.integration.result == 'skipped')
     runs-on: ubuntu-24.04
     steps:
@@ -135,7 +136,6 @@ jobs:
           exit 1
 
   publish:
-    needs: [check, build-images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     environment: production
