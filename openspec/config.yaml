@@ -1,32 +1,50 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+context: |
+  Project: hiking-pet, a hiking routes and packing-list web application.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  Application stack:
+  - Next.js 16 App Router, React 19, TypeScript in strict mode, and Tailwind CSS.
+  - tRPC for typed application APIs; NextAuth for authentication.
+  - PostgreSQL with Drizzle ORM and SQL migrations in `drizzle/`.
+  - Vercel Blob for public route-description images.
+  - OpenAI and Open-Meteo are external services used by AI and weather features.
+  - Use the `~/` alias for imports from `src/`; keep server-only code out of client modules.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  Production and delivery:
+  - GitHub Actions runs `pnpm check`, `pnpm test`, builds app and migration Docker images, and smoke-tests the app image.
+  - Production uses immutable Docker image digests in private ECR (`eu-north-1`) and deploys to the existing EC2 host through SSM.
+  - Nginx and TLS run on the EC2 host. Production environment values live on the host and must not be committed or baked into images.
+  - Files under `infrastructure/aws/` are configuration snapshots, not provisioning code. Do not assume Terraform or Ansible is in use.
+  - Database migrations are not automatically rolled back. Production schema changes must use backward-compatible expand/contract steps.
+
+  Engineering conventions:
+  - Prefer focused changes that match existing TypeScript and App Router patterns.
+  - Keep unit tests deterministic and independent of production data, credentials, and external network services.
+  - Preserve existing API and data behavior unless the change explicitly updates its requirements.
+  - Treat deployment, database, IAM, and infrastructure changes as high impact; describe operational effects and recovery limits.
+
+rules:
+  proposal:
+    - State the problem, intended outcome, affected capability, and explicit non-goals.
+    - Identify deployment, data, security, or compatibility impact when applicable.
+  specs:
+    - Write observable requirements and scenarios; avoid prescribing implementation details.
+    - Preserve existing behavior unless the proposal explicitly changes it.
+  design:
+    - Explain the chosen approach and relevant alternatives or trade-offs for changes to architecture, dependencies, or deployment.
+    - Describe security, failure behavior, and recovery limits when applicable.
+  tasks:
+    - Use focused, actionable tasks and name the affected areas or files when useful.
+    - Include relevant automated verification commands and any required manual production checks.
+
+operations:
+  apply:
+    guidance:
+      - Read the current source and relevant project docs before relying on existing specs or assumptions.
+      - For code or test changes, run `pnpm check` and `pnpm test`; run additional targeted checks when the change needs them.
+      - Do not use production credentials or production data for tests or verification.
+      - Do not deploy, run production migrations, or change live AWS resources as part of local implementation unless the user explicitly requests that operation.
+  archive:
+    guidance:
+      - Archive only after implementation tasks and applicable verification are complete; keep documented limitations visible.
