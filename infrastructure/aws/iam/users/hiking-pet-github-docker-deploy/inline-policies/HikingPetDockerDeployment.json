@@ -31,6 +31,8 @@
       "Resource": [
         "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerPreflight",
         "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerDeploy",
+        "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerStagingPreflight",
+        "arn:aws:ssm:eu-north-1:475369997244:document/HikingPetDockerStagingDeploy",
         "arn:aws:ec2:eu-north-1:475369997244:instance/i-0ade443b24ecc8876"
       ]
     },

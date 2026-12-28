@@ -34,4 +34,4 @@ mainSteps:
         - sudo -n -u ubuntu -H -- git -C "$REPO" show "$SSM_CommitSha:deploy/docker/deploy.sh" > "$SCRIPT_FILE"
         - chown ubuntu:ubuntu "$SCRIPT_FILE"
         - chmod 0500 "$SCRIPT_FILE"
-        - sudo -n -u ubuntu -H -- /bin/bash "$SCRIPT_FILE" "$SSM_CommitSha" "$SSM_AppImage" "$SSM_MigrationImage"
+        - sudo -n -u ubuntu -H -- /bin/bash "$SCRIPT_FILE" "$SSM_CommitSha" "$SSM_AppImage" "$SSM_MigrationImage" production

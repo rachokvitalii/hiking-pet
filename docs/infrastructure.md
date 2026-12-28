@@ -23,6 +23,8 @@ Production runs on EC2 instance `i-0ade443b24ecc8876` in `eu-north-1`. The appli
 
 The production environment file is `/var/www/hiking-pet/shared/.env.production`. Active and previous Docker release metadata are kept in `/var/www/hiking-pet/docker-state/active.json` and `previous.json`. A host lock prevents overlapping deployment scripts. The former systemd application service is disabled and is not part of the runtime or rollback path.
 
+Staging uses the same host but separate application state under `/var/www/hiking-pet-staging`, host port `3001`, and Neon branch `staging`. Its Nginx virtual host source is `deploy/nginx/hiking-pet-staging.conf`; it routes `staging.codecamp.stream` to `127.0.0.1:3001`. Staging and production deployment jobs use separate concurrency groups and SSM documents.
+
 ## ECR, IAM, and SSM
 
 Private ECR repositories `hiking-pet` and `hiking-pet-migrations` are in `eu-north-1`, use immutable tags, and scan images on push. No lifecycle expiration policy is configured.

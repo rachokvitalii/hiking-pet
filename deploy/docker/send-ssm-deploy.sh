@@ -5,6 +5,22 @@ set -euo pipefail
 : "${INSTANCE_ID:?INSTANCE_ID is required}"
 : "${APP_IMAGE:?APP_IMAGE is required}"
 : "${MIGRATION_IMAGE:?MIGRATION_IMAGE is required}"
+: "${DEPLOY_ENV:?DEPLOY_ENV is required: production or staging}"
+
+case "$DEPLOY_ENV" in
+  production)
+    PREFLIGHT_DOCUMENT="HikingPetDockerPreflight"
+    DEPLOY_DOCUMENT="HikingPetDockerDeploy"
+    ;;
+  staging)
+    PREFLIGHT_DOCUMENT="HikingPetDockerStagingPreflight"
+    DEPLOY_DOCUMENT="HikingPetDockerStagingDeploy"
+    ;;
+  *)
+    echo "Invalid deployment environment: $DEPLOY_ENV" >&2
+    exit 1
+    ;;
+esac
 
 wait_for_command() {
   local command_id="$1"
@@ -54,5 +70,5 @@ send_command() {
   wait_for_command "$command_id"
 }
 
-send_command HikingPetDockerPreflight
-send_command HikingPetDockerDeploy
+send_command "$PREFLIGHT_DOCUMENT"
+send_command "$DEPLOY_DOCUMENT"

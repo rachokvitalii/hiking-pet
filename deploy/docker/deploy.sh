@@ -2,15 +2,34 @@
 
 set -euo pipefail
 
-BASE_DIR="${HIKING_PET_DEPLOY_BASE_DIR:-/var/www/hiking-pet}"
-STATE_DIR="$BASE_DIR/docker-state"
-ENV_FILE="$BASE_DIR/shared/.env.production"
-LOCK_FILE="$BASE_DIR/deploy.lock"
-HEALTH_URL="http://127.0.0.1:3000/api/health"
-SHA="${1:?Usage: deploy.sh <sha> <app-image> <migration-image>}"
+SHA="${1:?Usage: deploy.sh <sha> <app-image> <migration-image> <environment>}"
 APP_IMAGE="${2:?App image is required}"
 MIGRATION_IMAGE="${3:?Migration image is required}"
+ENVIRONMENT="${4:?Environment is required: production or staging}"
 REGISTRY="475369997244.dkr.ecr.eu-north-1.amazonaws.com"
+
+case "$ENVIRONMENT" in
+  production)
+    BASE_DIR="${HIKING_PET_DEPLOY_BASE_DIR:-/var/www/hiking-pet}"
+    APP_PREFIX="hiking-pet"
+    APP_PORT=3000
+    ENV_FILE="$BASE_DIR/shared/.env.production"
+    ;;
+  staging)
+    BASE_DIR="${HIKING_PET_STAGING_BASE_DIR:-/var/www/hiking-pet-staging}"
+    APP_PREFIX="hiking-pet-staging"
+    APP_PORT=3001
+    ENV_FILE="$BASE_DIR/shared/.env.staging"
+    ;;
+  *)
+    echo "Invalid environment: $ENVIRONMENT" >&2
+    exit 1
+    ;;
+esac
+
+STATE_DIR="$BASE_DIR/docker-state"
+LOCK_FILE="$BASE_DIR/deploy.lock"
+HEALTH_URL="http://127.0.0.1:$APP_PORT/api/health"
 ACTIVE_FILE="$STATE_DIR/active.json"
 PREVIOUS_FILE="$STATE_DIR/previous.json"
 
@@ -29,7 +48,7 @@ if [[ "$MIGRATION_IMAGE" != "$REGISTRY/hiking-pet-migrations@sha256:"* ||
   exit 1
 fi
 if [[ ! -r "$ENV_FILE" ]]; then
-  echo "Production env file is missing or unreadable by the deployment user" >&2
+  echo "$ENVIRONMENT env file is missing or unreadable by the deployment user" >&2
   exit 1
 fi
 
@@ -122,7 +141,7 @@ env_file_owner_group="${env_file_meta%:*}"
 file_mode="${env_file_meta##*:}"
 if [[ "$env_file_owner_group" != "ubuntu:ubuntu" && "$env_file_owner_group" != "root:ubuntu" ]] ||
    (( (8#$file_mode & 007) != 0 )); then
-  echo "Production env file must not be readable by other users" >&2
+  echo "$ENVIRONMENT env file must not be readable by other users" >&2
   exit 1
 fi
 
@@ -136,9 +155,9 @@ docker run --rm \
   --env-file "$ENV_FILE" \
   --entrypoint node \
   "$APP_IMAGE" \
-  -e 'const required=["AUTH_SECRET","IMAGE_READ_WRITE_TOKEN","DATABASE_URL","PROD_DATABASE_URL"]; for (const key of required) if (!process.env[key]) { console.error(`Missing ${key}`); process.exit(1); } if (process.env.DATABASE_URL !== process.env.PROD_DATABASE_URL) { console.error("Production DB URL values do not match"); process.exit(1); } console.log("Production env file parsed and required values reached the non-root process");'
+  -e 'const required=["AUTH_SECRET","IMAGE_READ_WRITE_TOKEN","DATABASE_URL","PROD_DATABASE_URL"]; for (const key of required) if (!process.env[key]) { console.error(`Missing ${key}`); process.exit(1); } if (process.env.DATABASE_URL !== process.env.PROD_DATABASE_URL) { console.error("Migration and app DB URL values do not match"); process.exit(1); } console.log("Runtime env file parsed and required values reached the non-root process");'
 
-migration_name="hiking-pet-migrate-${SHA:0:12}"
+migration_name="${APP_PREFIX}-migrate-${SHA:0:12}"
 if docker ps -a --format '{{.Names}}' | grep -Fxq "$migration_name"; then
   echo "Stale migration container exists; removing it before retry"
   docker rm --force "$migration_name" >/dev/null
@@ -148,7 +167,7 @@ docker run --rm \
   --env-file "$ENV_FILE" \
   "$MIGRATION_IMAGE"
 
-candidate_name="hiking-pet-${SHA:0:12}"
+candidate_name="${APP_PREFIX}-${SHA:0:12}"
 if docker ps -a --format '{{.Names}}' | grep -Fxq "$candidate_name"; then
   echo "Candidate container name already exists outside active release ledger" >&2
   exit 1
@@ -165,7 +184,7 @@ fi
 if ! docker run --detach \
   --name "$candidate_name" \
   --restart unless-stopped \
-  --publish 127.0.0.1:3000:3000 \
+  --publish "127.0.0.1:$APP_PORT:3000" \
   --env-file "$ENV_FILE" \
   "$APP_IMAGE" >/dev/null; then
   docker rm --force "$candidate_name" >/dev/null 2>&1 || true

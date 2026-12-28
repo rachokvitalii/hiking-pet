@@ -2,10 +2,10 @@ name: CI and Docker deployment
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, staging]
     types: [opened, reopened, ready_for_review, synchronize]
   push:
-    branches: [master]
+    branches: [master, staging]
 
 permissions:
   contents: read
@@ -215,6 +215,93 @@ jobs:
         env:
           AWS_DEFAULT_REGION: eu-north-1
           INSTANCE_ID: i-0ade443b24ecc8876
+          DEPLOY_ENV: production
           APP_IMAGE: ${{ needs.publish.outputs.app_image }}
           MIGRATION_IMAGE: ${{ needs.publish.outputs.migration_image }}
+        run: bash deploy/docker/send-ssm-deploy.sh
+
+  publish-staging:
+    needs: [check, build-images]
+    if: >-
+      always() && needs.check.result == 'success' &&
+      needs.build-images.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: hiking-pet-staging
+      cancel-in-progress: false
+    outputs:
+      app_image: ${{ steps.publish.outputs.app_image }}
+      migration_image: ${{ steps.publish.outputs.migration_image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Configure AWS credentials with staging environment secrets
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DOCKER_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DOCKER_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+      - name: Verify AWS identity and log in to ECR
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity
+          aws ecr get-login-password --region eu-north-1 |
+            docker login --username AWS --password-stdin "$AWS_ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com"
+      - name: Build, publish, and resolve immutable SHA digests
+        id: publish
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          COMMIT_SHA: ${{ github.sha }}
+          STAGING_TAG: staging-${{ github.run_id }}-${{ github.run_attempt }}
+        run: bash deploy/docker/publish-ecr-images.sh
+
+  deploy-staging:
+    needs: publish-staging
+    if: >-
+      always() && needs.publish-staging.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    concurrency:
+      group: hiking-pet-staging
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Configure AWS credentials with staging environment secrets
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DOCKER_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DOCKER_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
+      - name: Ensure this is the current staging revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/staging" --jq '.object.sha')
+          test "$GITHUB_SHA" = "$latest_sha" || {
+            echo "Skipping outdated commit: $GITHUB_SHA"
+            exit 1
+          }
+      - name: Send Docker staging deployment through SSM
+        env:
+          AWS_DEFAULT_REGION: eu-north-1
+          INSTANCE_ID: i-0ade443b24ecc8876
+          DEPLOY_ENV: staging
+          APP_IMAGE: ${{ needs.publish-staging.outputs.app_image }}
+          MIGRATION_IMAGE: ${{ needs.publish-staging.outputs.migration_image }}
         run: bash deploy/docker/send-ssm-deploy.sh

@@ -50,10 +50,11 @@ function runDeploy(options: {
   releaseSha?: string;
   app?: string;
   migration?: string;
+  environment?: "production" | "staging";
 } = {}) {
   return spawnSync(
     "bash",
-    [deployScript, options.releaseSha ?? sha, options.app ?? appImage, options.migration ?? migrationImage],
+    [deployScript, options.releaseSha ?? sha, options.app ?? appImage, options.migration ?? migrationImage, options.environment ?? "production"],
     {
       cwd: projectRoot,
       encoding: "utf8",
@@ -61,6 +62,7 @@ function runDeploy(options: {
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ""}`,
         HIKING_PET_DEPLOY_BASE_DIR: baseDir,
+        HIKING_PET_STAGING_BASE_DIR: join(tempRoot, "staging"),
         MOCK_COMMAND_LOG: commandLog,
         MOCK_CURL_COUNT: join(tempRoot, "curl-count"),
         ...options.extraEnv,
@@ -87,6 +89,7 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const log = process.env.MOCK_COMMAND_LOG;
 if (log) fs.appendFileSync(log, JSON.stringify(["docker", ...args]) + "\\n");
+if (args[0] === "login") { process.stdin.resume(); process.stdin.on("end", () => process.exit(0)); }
 if (args[0] === "push") {
   const ref = args[1];
   const repository = ref.split("/").at(-1).split(":")[0];
@@ -145,6 +148,8 @@ beforeEach(() => {
   mkdirSync(binDir, { recursive: true });
   mkdirSync(join(baseDir, "shared"), { recursive: true });
   writeFileSync(join(baseDir, "shared/.env.production"), "AUTH_SECRET=test\n");
+  mkdirSync(join(tempRoot, "staging/shared"), { recursive: true });
+  writeFileSync(join(tempRoot, "staging/shared/.env.staging"), "AUTH_SECRET=staging-test\n");
 
   writeExecutable(
     join(binDir, "flock"),
@@ -168,9 +173,17 @@ process.stdout.write(count <= Number(process.env.MOCK_CURL_FAIL_FIRST ?? "0") ? 
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.MOCK_COMMAND_LOG, JSON.stringify(["docker", ...args]) + "\\n");
-if (args[0] === "inspect") { console.log("true"); process.exit(0); }
-if (args[0] === "run" && args.some((arg) => arg.includes("hiking-pet-migrations@sha256:")) && process.env.MOCK_MIGRATION_FAIL === "1") process.exit(23);
-process.exit(0);
+if (args[0] === "login") {
+  process.stdin.resume();
+  process.stdin.on("end", () => process.exit(0));
+} else if (args[0] === "inspect") {
+  console.log("true");
+  process.exit(0);
+} else if (args[0] === "run" && args.some((arg) => arg.includes("hiking-pet-migrations@sha256:")) && process.env.MOCK_MIGRATION_FAIL === "1") {
+  process.exit(23);
+} else {
+  process.exit(0);
+}
 `,
   );
   writeExecutable(join(binDir, "aws"), "#!/bin/sh\nprintf 'stub-token\\n'\n");
@@ -253,15 +266,29 @@ describe("Docker deployment scripts", () => {
   it("returns a healthy active digest idempotently without rerunning migrations", () => {
     writeRelease(join(baseDir, "docker-state/active.json"), sha, appImage, migrationImage, "hiking-pet-active");
     const result = runDeploy();
-    expect(result.status).toBe(0);
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout).toContain("already active and healthy");
     expect(readCommandLog().some((args) => args[0] === "docker" && args[1] === "run")).toBe(false);
+  });
+
+  it("deploys staging with its own state directory, env file, container names, and port", () => {
+    const stagingBaseDir = join(tempRoot, "staging");
+    const result = runDeploy({ environment: "staging" });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(existsSync(join(stagingBaseDir, "docker-state/active.json"))).toBe(true);
+    expect(existsSync(join(baseDir, "docker-state/active.json"))).toBe(false);
+    const calls = readCommandLog();
+    const appRun = calls.find((args) => args[0] === "docker" && args[1] === "run" && args.includes("--detach"));
+    expect(appRun).toContain("--env-file");
+    expect(appRun).toContain(join(stagingBaseDir, "shared/.env.staging"));
+    expect(appRun).toContain("127.0.0.1:3001:3000");
+    expect(appRun?.some((arg) => arg.includes("hiking-pet-staging-"))).toBe(true);
   });
 
   it("leaves the active app running when the migration container fails", () => {
     writeRelease(join(baseDir, "docker-state/active.json"), "b".repeat(40), `${registry}/hiking-pet@sha256:${"c".repeat(64)}`, `${registry}/hiking-pet-migrations@sha256:${"d".repeat(64)}`, "hiking-pet-previous");
     const result = runDeploy({ extraEnv: { MOCK_MIGRATION_FAIL: "1" } });
-    expect(result.status).not.toBe(0);
+    expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
     const calls = readCommandLog();
     expect(calls.some((args) => args[0] === "docker" && args[1] === "run" && args.includes("--rm"))).toBe(true);
     expect(calls.some((args) => args[0] === "docker" && args[1] === "stop")).toBe(false);

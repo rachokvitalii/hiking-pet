@@ -3,11 +3,27 @@
 set -euo pipefail
 
 BASE_DIR="/var/www/hiking-pet"
-SHA="${1:?Usage: preflight.sh <sha> <app-image> <migration-image>}"
+SHA="${1:?Usage: preflight.sh <sha> <app-image> <migration-image> <environment>}"
 APP_IMAGE="${2:?App image is required}"
 MIGRATION_IMAGE="${3:?Migration image is required}"
+ENVIRONMENT="${4:?Environment is required: production or staging}"
 REGISTRY="475369997244.dkr.ecr.eu-north-1.amazonaws.com"
-SMOKE_NAME="hiking-pet-preflight-${SHA:0:12}"
+case "$ENVIRONMENT" in
+  production)
+    SMOKE_NAME="hiking-pet-preflight-${SHA:0:12}"
+    SMOKE_PORT=3100
+    APP_PATTERN='^hiking-pet-[0-9a-f]{12}$'
+    ;;
+  staging)
+    SMOKE_NAME="hiking-pet-staging-preflight-${SHA:0:12}"
+    SMOKE_PORT=3101
+    APP_PATTERN='^hiking-pet-staging-[0-9a-f]{12}$'
+    ;;
+  *)
+    echo "Invalid environment: $ENVIRONMENT" >&2
+    exit 1
+    ;;
+esac
 MIN_FREE_DISK_BYTES=$((2 * 1024 * 1024 * 1024))
 MIN_FREE_RAM_BYTES=$((256 * 1024 * 1024))
 
@@ -71,9 +87,14 @@ if (( available_ram < ram_reserve )); then
   exit 1
 fi
 
-if ! docker ps --format '{{.Names}}' | grep -q '^hiking-pet-'; then
-  echo "No Docker app container is serving production" >&2
-  exit 1
+running_apps=$(docker ps --format '{{.Names}}')
+if ! grep -Eq "$APP_PATTERN" <<< "$running_apps"; then
+  if [[ "$ENVIRONMENT" != "staging" ]] ||
+     ! grep -Eq '^hiking-pet-[0-9a-f]{12}$' <<< "$running_apps"; then
+    echo "No Docker app container is serving $ENVIRONMENT (or production for first staging deploy)" >&2
+    exit 1
+  fi
+  echo "No staging release is active yet; production is serving while the first staging release is preflighted"
 fi
 
 aws ecr get-login-password --region eu-north-1 |
@@ -94,7 +115,7 @@ trap cleanup EXIT
 
 docker run --detach \
   --name "$SMOKE_NAME" \
-  --publish 127.0.0.1:3100:3000 \
+  --publish "127.0.0.1:$SMOKE_PORT:3000" \
   --env NODE_ENV=production \
   --env AUTH_SECRET=preflight-placeholder-not-a-production-secret \
   --env IMAGE_READ_WRITE_TOKEN=preflight-placeholder \
@@ -103,7 +124,7 @@ docker run --detach \
 
 healthy=false
 for attempt in $(seq 1 30); do
-  if curl --fail --silent --max-time 3 http://127.0.0.1:3100/api/health >/dev/null; then
+  if curl --fail --silent --max-time 3 "http://127.0.0.1:$SMOKE_PORT/api/health" >/dev/null; then
     healthy=true
     break
   fi
@@ -111,7 +132,7 @@ for attempt in $(seq 1 30); do
 done
 
 if [[ "$healthy" != "true" ]]; then
-  echo "Candidate app failed the port-3100 smoke test" >&2
+  echo "Candidate app failed the port-$SMOKE_PORT smoke test" >&2
   exit 1
 fi
 if (( $(free_ram_bytes) < ram_reserve )); then
@@ -137,4 +158,4 @@ candidate_memory=$(docker stats --no-stream --format '{{.MemUsage}}' "$SMOKE_NAM
 ')
 echo "Candidate app memory bytes: $candidate_memory; remaining host RAM: $(free_ram_bytes)"
 
-echo "Docker preflight passed; production DB migrations were not run"
+echo "Docker preflight passed; no database migrations were run"
