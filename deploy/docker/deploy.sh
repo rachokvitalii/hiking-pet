@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-BASE_DIR="/var/www/hiking-pet"
+BASE_DIR="${HIKING_PET_DEPLOY_BASE_DIR:-/var/www/hiking-pet}"
 STATE_DIR="$BASE_DIR/docker-state"
 ENV_FILE="$BASE_DIR/shared/.env.production"
 LOCK_FILE="$BASE_DIR/deploy.lock"
