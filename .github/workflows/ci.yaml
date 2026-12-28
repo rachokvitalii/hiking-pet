@@ -180,7 +180,9 @@ jobs:
 
   deploy:
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: >-
+      always() && needs.publish.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 50
