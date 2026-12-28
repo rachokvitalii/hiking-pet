@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const projectRoot = process.cwd();
@@ -33,7 +33,7 @@ function writeExecutable(path: string, contents: string) {
 }
 
 function writeRelease(path: string, releaseSha: string, app: string, migration: string, container: string) {
-  mkdirSync(join(baseDir, "docker-state"), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(
     path,
     JSON.stringify({
@@ -303,6 +303,44 @@ describe("Docker deployment scripts", () => {
     const calls = readCommandLog();
     expect(calls.some((args) => args[0] === "docker" && args[1] === "start" && args[2] === "hiking-pet-previous")).toBe(true);
     expect(existsSync(join(baseDir, "docker-state/previous.json"))).toBe(false);
+  });
+
+  it("rolls back a failed staging health check without changing production state", () => {
+    const stagingBaseDir = join(tempRoot, "staging");
+    const stagingActivePath = join(stagingBaseDir, "docker-state/active.json");
+    const stagingPreviousPath = join(stagingBaseDir, "docker-state/previous.json");
+    const productionActivePath = join(baseDir, "docker-state/active.json");
+    const productionPreviousPath = join(baseDir, "docker-state/previous.json");
+    const productionEnvPath = join(baseDir, "shared/.env.production");
+    const stagingEnvPath = join(stagingBaseDir, "shared/.env.staging");
+
+    writeRelease(stagingActivePath, "b".repeat(40), `${registry}/hiking-pet@sha256:${"c".repeat(64)}`, `${registry}/hiking-pet-migrations@sha256:${"d".repeat(64)}`, "hiking-pet-staging-previous");
+    writeRelease(stagingPreviousPath, "c".repeat(40), `${registry}/hiking-pet@sha256:${"e".repeat(64)}`, `${registry}/hiking-pet-migrations@sha256:${"f".repeat(64)}`, "hiking-pet-staging-older");
+    writeRelease(productionActivePath, "d".repeat(40), `${registry}/hiking-pet@sha256:${"1".repeat(64)}`, `${registry}/hiking-pet-migrations@sha256:${"2".repeat(64)}`, "hiking-pet-production-active");
+    writeRelease(productionPreviousPath, "e".repeat(40), `${registry}/hiking-pet@sha256:${"3".repeat(64)}`, `${registry}/hiking-pet-migrations@sha256:${"4".repeat(64)}`, "hiking-pet-production-previous");
+
+    const productionActiveBefore = readFileSync(productionActivePath, "utf8");
+    const productionPreviousBefore = readFileSync(productionPreviousPath, "utf8");
+    const productionEnvBefore = readFileSync(productionEnvPath, "utf8");
+    const stagingActiveBefore = readFileSync(stagingActivePath, "utf8");
+    const stagingPreviousBefore = readFileSync(stagingPreviousPath, "utf8");
+    const stagingEnvBefore = readFileSync(stagingEnvPath, "utf8");
+
+    const result = runDeploy({ environment: "staging", extraEnv: { MOCK_CURL_FAIL_FIRST: "15" } });
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
+    expect(result.stdout).toContain("Automatic Docker rollback succeeded");
+    expect(readFileSync(stagingActivePath, "utf8")).toBe(stagingActiveBefore);
+    expect(readFileSync(stagingPreviousPath, "utf8")).toBe(stagingPreviousBefore);
+    expect(readFileSync(stagingEnvPath, "utf8")).toBe(stagingEnvBefore);
+    expect(readFileSync(productionActivePath, "utf8")).toBe(productionActiveBefore);
+    expect(readFileSync(productionPreviousPath, "utf8")).toBe(productionPreviousBefore);
+    expect(readFileSync(productionEnvPath, "utf8")).toBe(productionEnvBefore);
+
+    const calls = readCommandLog();
+    expect(calls.some((args) => args[0] === "docker" && args[1] === "start" && args[2] === "hiking-pet-staging-previous")).toBe(true);
+    expect(calls.some((args) => args[0] === "docker" && args[1] === "stop" && args[2] === "hiking-pet-production-active")).toBe(false);
+    expect(calls.some((args) => args[0] === "docker" && args[1] === "start" && args[2] === "hiking-pet-production-active")).toBe(false);
   });
 
   it("keeps the active and previous release images while cleaning the older release", () => {
