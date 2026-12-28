@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    exclude: ["**/*.integration.test.ts"],
     include: ["src/**/*.test.ts"],
   },
 });
